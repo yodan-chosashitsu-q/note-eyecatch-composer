@@ -4,6 +4,8 @@ noteの見出し画像に合わせて、写真やイラストの左右または�
 
 **[ブラウザで使う](https://yodan-chosashitsu-q.github.io/note-eyecatch-composer/note_eyecatch_composer.html)**（PC版Chrome推奨）
 
+紹介記事（note）　[noteの見出し画像で上下が切れるので、左右に透明な余白を足すツールを作った](https://note.com/yodan_q/n/ndc22ea46515f)
+
 ## 使い方
 
 1. JPEGまたはPNGの静止画を1枚選ぶか、画面にドロップします。
