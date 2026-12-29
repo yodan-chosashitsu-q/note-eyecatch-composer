@@ -1,0 +1,83 @@
+name: Release and publish
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyecatch-pages
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || startsWith(github.event.head_commit.message, 'Publish eyecatch ')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            v="$GITHUB_REF_NAME"
+          else
+            [[ "$GITHUB_REF_NAME" == main ]]
+            v=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' note_eyecatch_composer.html | sort -u)
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          app=note_eyecatch_composer
+          base="${app}_${v}"
+          grep -Fq "$app $v" "$app.html"
+          grep -Fq "$v" README.md
+          grep -Fq "$(sha256sum "$app.html" | cut -d' ' -f1)" README.md
+          grep -Fq "download=\"$base.html\"" index.html
+          grep -Fq "/releases/download/$v/$base.zip" index.html
+          mkdir site dist
+          cp index.html "$app.html" README.md LICENSE site/
+          cp "$app.html" "dist/$base.html"
+          cp README.md LICENSE dist/
+          (cd dist && zip -X "../$base.zip" "$base.html" README.md LICENSE)
+          unzip -t "$base.zip"
+      - name: Publish release or verify previous upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="$VERSION"
+          file="note_eyecatch_composer_${v}.zip"
+          if gh release view "$v" >/dev/null 2>&1; then
+            gh release download "$v" -p "$file" -D previous
+            mkdir check
+            unzip -q "previous/$file" -d check
+            diff -qr dist check
+            file="previous/$file"
+          else
+            gh release create "$v" "$file" --target "$GITHUB_SHA" --title "$v" --notes "note_eyecatch_composer $v"
+          fi
+          zip_sha=$(sha256sum "$file" | cut -d' ' -f1)
+          html_sha=$(sha256sum site/note_eyecatch_composer.html | cut -d' ' -f1)
+          sed -i -E "/ZIPのSHA-256/s|<code>公開時に自動設定</code>|<code>$zip_sha</code>|; /HTMLのSHA-256/s|<code>公開時に自動設定</code>|<code>$html_sha</code>|" site/index.html
+          grep -Fq "<code>$zip_sha</code>" site/index.html
+          grep -Fq "<code>$html_sha</code>" site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
+
