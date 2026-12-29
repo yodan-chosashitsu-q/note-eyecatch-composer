@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-uZuLvnp+ds1OmFoglGJAOu6HxFn3CL6uQIHLy4sWX6E='">
+<title>note_eyecatch_composer ｜ note見出し画像の透明余白ツール</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#203b36;font:15px/1.75 "Yu Gothic UI",sans-serif}
+main{width:min(1060px,92%);margin:auto}header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,footer{overflow-wrap:anywhere;padding:20px 0;font-size:13px}header{border-bottom:1px solid #d6dcd5}strong{font-size:21px;letter-spacing:0;overflow-wrap:anywhere;font-size:clamp(16px,4vw,21px)}
+i{display:inline-block;background:#167461;padding:6px;margin-right:10px;border:2px solid #167461;box-shadow:inset 0 0 0 3px #fff}
+h1{font: bold clamp(25px,4vw,42px)/1.45 "Yu Mincho",serif;margin:36px 0 6px}p{margin:0 0 24px}
+article{display:grid;grid-template-columns:330px 1fr;gap:20px}
+section,details{background:white;border:1px solid #dce1da;border-radius:18px;padding:24px;min-width:0}
+button,select,a{font:inherit;color:inherit;cursor:pointer;border:1px solid #ccd6d2;background:white;border-radius:9px;padding:9px 12px;text-decoration:none}
+button:hover,a:hover{filter:brightness(.94)}.primary,a{background:#126d5a;color:white;font-weight:bold;border:none;display:block;text-align:center}
+#pick{width:100%;padding:24px 4px;background:#eff8f3;color:#116451;border:1.5px dashed #65a997;font-weight:bold;font-size:17px}
+#pick.drag{background:#ccebdc}small{display:block;font-size:13px;color:#556b65;font-weight:400}
+label{display:block;margin:18px 0 6px;font-weight:bold}select,.primary{width:100%}.primary{margin-top:24px}button:disabled{opacity:.45;cursor:default}
+#stage{margin:18px 0;aspect-ratio:128/67;display:grid;place-items:center;background:conic-gradient(#e7ebe9 25%,white 0 50%,#e7ebe9 0 75%,white 0) 0 0/22px 22px;border:1px solid #dfe4e0;overflow:hidden}
+canvas{min-width:0;width:100%;display:block}#bg{font-size:13px;padding:4px;width:auto}
+details{margin-top:16px;padding:14px 22px}summary{cursor:pointer}details p{margin:12px 0}#info{white-space:pre-line;overflow-wrap:anywhere;font-size:14px}#warn{color:#99401e}a{margin-top:12px}[hidden]{display:none!important}
+@media(max-width:800px){article{grid-template-columns:minmax(0,1fr)}section{padding:16px}h1{margin-top:20px}}
+</style>
+<main>
+<header><strong><i></i>note_eyecatch_composer</strong><span>●　端末内で処理　／　画像の送信なし</span></header>
+<h1>写真を切らずに、noteの見出しへ。</h1>
+<p>画像を中央に置き、足りない部分に透明な余白を足します。</p>
+<article><section>
+<input type=file accept=".jpeg,.jpg,.png" id="files" hidden>
+<button id="pick">＋　画像を選ぶ<small>ここに1枚ドロップできます<br>JPEG・PNG ／ 50 MiBまで</small></button>
+<label><input type="checkbox" id="reduce" autocomplete="off"> 大きな画像だけ縮小する</label>
+<small>余白込みで1280 × 670 pxに収めます。小さい画像は拡大しません。</small>
+<p style="margin-top:24px">保存形式　<b>透明PNG</b><small>画像を選ぶと自動で変換します。</small></p>
+<a id="save" hidden>PNGを保存</a>
+<small id="name" style="overflow-wrap:anywhere"></small>
+</section><section><div class="bar"><b id="title">仕上がり例</b><span>確認用背景　<select id="bg" aria-label="確認用の背景"><option value="">透明（市松模様）</option><option value="white">白背景</option><option value="#000">黒背景</option></select></span></div>
+<div id="stage"><canvas id="view" width="1280" height="670"></canvas></div>
+<div id="info" aria-live="polite"></div><div id="warn" role="alert"></div>
+<small>確認用の背景は保存されません。余白は透明です。</small>
+</section></article>
+<details><summary>使い方と注意点</summary>
+<p>画像を1枚選び、仕上がりを確認して「PNGを保存」を押します。別の画像を選ぶとプレビューが切り替わります。保存前の結果は残りません。</p>
+<p>通常は元の画素寸法を保ち、1280：670の比率に合わせて余白を1 px単位で切り上げます。比率が一致する場合は余白を追加しません。掲載場所によって表示範囲や背景が異なるので、noteの投稿画面でもご確認ください。</p>
+<p>静止画専用。入力2500万画素、出力3200万画素、各辺16000 pxまで。端末によっては上限内でも処理できません。色やメタデータが変わる場合があります。</p>
+<p>画像の送信、Cookieの使用、設定や履歴の永続保存は行いません。</p></details>
+<footer>制作　余談調査室Q<span>note_eyecatch_composer v1.0.0　／　MIT License　／　note非公式ツール</span></footer>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const view=$('view'),ctx=view.getContext('2d'),stage=$('stage'),save=$('save');
+let current=null,url,busy=false,revision=0;
+function layout(w,h){
+ const fixed=$('reduce').checked&&(w>1280||h>670);
+ const W=fixed?1280:Math.max(w,Math.ceil(h*1280/670));
+ const H=fixed?670:Math.max(h,Math.ceil(w*670/1280));
+ if(W>16000||H>16000||W*H>32000000)throw Error('出力が大きすぎます。「大きな画像だけ縮小する」をお試しください。');
+ const s=fixed?Math.min(W/w,H/h):1; let x=Math.max(1,Math.round(w*s)),y=Math.max(1,Math.round(h*s));
+ return {W,H,x,y,l:Math.floor((W-x)/2),t:Math.floor((H-y)/2)}
+}
+function paint(im){
+ const w=im.width,h=im.height,{W,H,x,y,l,t}=layout(w,h);
+ stage.style.aspectRatio=W+'/'+H;
+ view.width=W;view.height=H;ctx.imageSmoothingQuality='high';ctx.drawImage(im,l,t,x,y);
+ $('info').textContent=w+' × '+h+'  →  '+W+' × '+H+' px\n余白　左 '+l+'　右 '+(W-x-l)+'　上 '+t+'　下 '+(H-y-t)+' px';
+}
+function demo(){
+ const c=document.createElement('canvas');c.width=c.height=670;
+ const g=c.getContext('2d');
+ g.fillStyle='#ffdab0';g.fillRect(0,0,670,670);g.fillStyle='#ff7148';g.beginPath();g.arc(430,190,95,0,7);g.fill();
+ ['#89afa1','#377970','#123f40'].forEach((color,i)=>{
+ g.fillStyle=color;g.beginPath();g.moveTo(0,670);
+ for(let x=0;x<=670;x++)g.lineTo(x,330+104*i+65*Math.sin(x/135+i*2.5));
+ g.lineTo(670,670);g.fill()});
+ paint(c)
+}
+async function check(f){
+ if(!f.size||f.size>52428800)throw Error('空のファイル、または50 MiB超です。');
+ const d=new DataView(await f.slice(0,1048576).arrayBuffer());
+ let w,h;
+ if(d.byteLength>=33&&/\.png$/i.test(f.name)&&d.getUint32(0)===0x89504e47&&d.getUint32(4)===0x0d0a1a0a){
+ if(d.getUint32(8)!==13||d.getUint32(12)!==0x49484452)throw Error('PNGのヘッダーが不正です。');
+ let found=false;
+ w=d.getUint32(16);h=d.getUint32(20);
+ for(let p=8;p+8<=d.byteLength;p+=12+d.getUint32(p)){
+ if(d.getUint32(p+4)===0x6163544c)throw Error('アニメPNGは対象外です。');
+ if(p+12+d.getUint32(p)>f.size)throw Error('PNGのデータが不足しています。');
+ if(d.getUint32(p+4)===0x49444154){found=true;break}}
+ if(!found)throw Error('PNGのヘッダーが大きすぎるか、画像データがありません。');
+ }else if(d.byteLength>=4&&/\.jpe?g$/i.test(f.name)&&d.getUint16(0)===65496){
+ let p=2;while(p+9<d.byteLength&&d.getUint8(p++)===255){
+ while(p<d.byteLength&&d.getUint8(p)===255)p++;
+ if(p+8>d.byteLength)break;
+ const m=d.getUint8(p++),n=d.getUint16(p);
+ if(n<2||p+n>d.byteLength)break; if(n>=11&&[192,193,194,195,197,198,199,201,202,203,205,206,207].includes(m)){h=d.getUint16(p+3);w=d.getUint16(p+5);break}
+ if(m===218)break;p+=n}
+ }
+ if(!w||!h)throw Error('JPEG・PNGの形式と拡張子をご確認ください。');
+ validateSize(w,h);return w*h
+}
+function validateSize(w,h){
+ if(!w||!h||w>16000||h>16000||w*h>2.5e7)throw Error('入力画像が大きすぎます。')
+}
+function clearResult(){
+ if(url)URL.revokeObjectURL(url);
+ url=null;save.hidden=true;save.removeAttribute('href');
+ $('name').textContent=$('info').textContent=$('warn').textContent='';
+ view.width=128;view.height=67;stage.style.aspectRatio='128/67'
+}
+async function refresh(){
+ revision++;clearResult();
+ if(!current){demo();return}
+ $('title').textContent='変換中…';
+ if(busy)return;
+ busy=true;
+ try{
+  while(current){
+   const id=revision,f=current;
+   let image;
+   try{
+    const pixels=await check(f);
+    if(id!==revision)continue;
+    image=await createImageBitmap(f);
+    if(id!==revision)continue;
+    validateSize(image.width,image.height);
+    if(image.width*image.height!==pixels)throw Error('画像の寸法が一致しません。');
+    paint(image);image.close();image=null;
+    const blob=await new Promise(resolve=>view.toBlob(resolve,'image/png'));
+    if(id!==revision)continue;
+    if(!blob)throw Error('PNGを作成できませんでした。');
+    const base=f.name.replace(/\.[^.]+$/,'').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069<>:"\/\\|?*]/g,'_');
+    save.download=(Array.from(base).slice(0,75).join('')||'image')+'_note_eyecatch.png';
+    url=URL.createObjectURL(blob);save.href=url;
+    save.textContent='↓　PNGを保存（'+(blob.size/1e6).toFixed(2)+' MB）';
+    save.hidden=false;$('name').textContent=save.download;
+    $('title').textContent='仕上がり';
+    if(blob.size>1e7&&$('reduce').checked)$('warn').textContent='10 MBを超えています。元画像を小さくしてお試しください。';
+    else if(blob.size>1e7)$('warn').textContent='10 MBを超えています。「大きな画像だけ縮小する」をお試しください。';
+   }catch(e){
+    if(id!==revision)continue;
+    clearResult();$('title').textContent='変換できませんでした';
+    $('warn').textContent=e.name==='Error'?e.message:'画像の形式と大きさをご確認ください。'
+   }finally{image?.close()}
+   break
+  }
+ }finally{busy=false}
+}
+function select(files){
+ if(!files.length)return;
+ if(files.length!==1){current=null;refresh();$('warn').textContent='画像は1枚ずつ選んでください。';return}
+ current=files[0];refresh()
+}
+$('reduce').checked=false;$('reduce').onchange=refresh;$('pick').onclick=()=>$('files').click();
+$('files').onchange=e=>{select(e.target.files);e.target.value=''};
+document.ondragover=e=>{e.preventDefault();$('pick').classList.add('drag')};
+document.ondragleave=()=>$('pick').classList.remove('drag');
+document.ondrop=e=>{e.preventDefault();$('pick').classList.remove('drag');select(e.dataTransfer.files)};
+$('bg').onchange=e=>stage.style.background=e.target.value;
+refresh()</script></html>
