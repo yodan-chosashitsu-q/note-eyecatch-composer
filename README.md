@@ -42,8 +42,15 @@ noteの見出し画像に合わせて、写真やイラストの左右または�
 
 <details><summary>SHA-256（HTML本体・LF）</summary>
 
-    5377a9984f799df9d27f8939bfda2588a4b4f82a7e090e6034974a202b6a1eb6
+    53e20ae0f824b1643ae79fd3bf8b569dae6b08e2b9f27b66844c1daf935bd4d3
 
 </details>
 
-制作　余談調査室Q ／ v1.0.0 ／ [MIT License](LICENSE)
+HTML本体にもMITライセンス全文を収録しています。
+
+制作　余談調査室Q ／ v1.0.1 ／ [MIT License](LICENSE)
+
+## 変更履歴
+
+- **v1.0.1（2027年1月1日）**：HTML本体にMITライセンス全文を収録。仕様に関わる数値と画像形式判定用の識別子を定数化。変換仕様・機能の変更なし。
+- **v1.0.0（2026年12月29日）**：初回公開。

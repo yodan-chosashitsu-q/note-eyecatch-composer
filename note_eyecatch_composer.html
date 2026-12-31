@@ -1,7 +1,30 @@
 <!doctype html>
+<!--
+MIT License
+
+Copyright (c) 2026 余談調査室Q
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
 <html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-uZuLvnp+ds1OmFoglGJAOu6HxFn3CL6uQIHLy4sWX6E='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-duJoRnUv9ufkPdEz0DK7+SgL7z+EV+e1nONJGw7LfGk='">
 <title>note_eyecatch_composer ｜ note見出し画像の透明余白ツール</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#203b36;font:15px/1.75 "Yu Gothic UI",sans-serif}
@@ -43,17 +66,45 @@ details{margin-top:16px;padding:14px 22px}summary{cursor:pointer}details p{margi
 <p>通常は元の画素寸法を保ち、1280：670の比率に合わせて余白を1 px単位で切り上げます。比率が一致する場合は余白を追加しません。掲載場所によって表示範囲や背景が異なるので、noteの投稿画面でもご確認ください。</p>
 <p>静止画専用。入力2500万画素、出力3200万画素、各辺16000 pxまで。端末によっては上限内でも処理できません。色やメタデータが変わる場合があります。</p>
 <p>画像の送信、Cookieの使用、設定や履歴の永続保存は行いません。</p></details>
-<footer>制作　余談調査室Q<span>note_eyecatch_composer v1.0.0　／　MIT License　／　note非公式ツール</span></footer>
+<footer>制作　余談調査室Q<span>note_eyecatch_composer v1.0.1　／　MIT License　／　note非公式ツール</span></footer>
 </main><script>
 'use strict';
+// 画像変換・保存に関する仕様
+const TARGET_WIDTH = 1280;
+const TARGET_HEIGHT = 670;
+const MAX_IMAGE_DIMENSION = 16000;
+const MAX_INPUT_PIXELS = 25_000_000;
+const MAX_OUTPUT_PIXELS = 32_000_000;
+const MAX_INPUT_BYTES = 50 * 1024 * 1024;
+const MAX_HEADER_BYTES = 1024 * 1024;
+const BYTES_PER_MB = 1_000_000;
+const OUTPUT_WARNING_BYTES = 10_000_000;
+const MAX_FILENAME_LENGTH = 75;
+
+// PNG/JPEGの形式判定用シグネチャとマーカー
+const PNG_SIGNATURE_FIRST = 0x89504e47;
+const PNG_SIGNATURE_SECOND = 0x0d0a1a0a;
+const PNG_IHDR_LENGTH = 13;
+const PNG_IHDR = 0x49484452;
+const PNG_ACTL = 0x6163544c;
+const PNG_IDAT = 0x49444154;
+const JPEG_SOI = 0xffd8;
+const JPEG_MARKER_PREFIX = 0xff;
+const JPEG_SOS = 0xda;
+const JPEG_SOF_MARKERS = [0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf];
+
+// 表示専用の寸法（画像変換の上限値とは別）
+const DEMO_SIZE = 670;
+const EMPTY_PREVIEW_WIDTH = 128;
+const EMPTY_PREVIEW_HEIGHT = 67;
 const $=id=>document.getElementById(id);
 const view=$('view'),ctx=view.getContext('2d'),stage=$('stage'),save=$('save');
 let current=null,url,busy=false,revision=0;
 function layout(w,h){
- const fixed=$('reduce').checked&&(w>1280||h>670);
- const W=fixed?1280:Math.max(w,Math.ceil(h*1280/670));
- const H=fixed?670:Math.max(h,Math.ceil(w*670/1280));
- if(W>16000||H>16000||W*H>32000000)throw Error('出力が大きすぎます。「大きな画像だけ縮小する」をお試しください。');
+ const fixed=$('reduce').checked&&(w>TARGET_WIDTH||h>TARGET_HEIGHT);
+ const W=fixed?TARGET_WIDTH:Math.max(w,Math.ceil(h*TARGET_WIDTH/TARGET_HEIGHT));
+ const H=fixed?TARGET_HEIGHT:Math.max(h,Math.ceil(w*TARGET_HEIGHT/TARGET_WIDTH));
+ if(W>MAX_IMAGE_DIMENSION||H>MAX_IMAGE_DIMENSION||W*H>MAX_OUTPUT_PIXELS)throw Error('出力が大きすぎます。「大きな画像だけ縮小する」をお試しください。');
  const s=fixed?Math.min(W/w,H/h):1; let x=Math.max(1,Math.round(w*s)),y=Math.max(1,Math.round(h*s));
  return {W,H,x,y,l:Math.floor((W-x)/2),t:Math.floor((H-y)/2)}
 }
@@ -64,47 +115,50 @@ function paint(im){
  $('info').textContent=w+' × '+h+'  →  '+W+' × '+H+' px\n余白　左 '+l+'　右 '+(W-x-l)+'　上 '+t+'　下 '+(H-y-t)+' px';
 }
 function demo(){
- const c=document.createElement('canvas');c.width=c.height=670;
+ const c=document.createElement('canvas');c.width=c.height=DEMO_SIZE;
  const g=c.getContext('2d');
- g.fillStyle='#ffdab0';g.fillRect(0,0,670,670);g.fillStyle='#ff7148';g.beginPath();g.arc(430,190,95,0,7);g.fill();
+ g.fillStyle='#ffdab0';g.fillRect(0,0,DEMO_SIZE,DEMO_SIZE);g.fillStyle='#ff7148';g.beginPath();g.arc(430,190,95,0,7);g.fill();
  ['#89afa1','#377970','#123f40'].forEach((color,i)=>{
- g.fillStyle=color;g.beginPath();g.moveTo(0,670);
- for(let x=0;x<=670;x++)g.lineTo(x,330+104*i+65*Math.sin(x/135+i*2.5));
- g.lineTo(670,670);g.fill()});
+ g.fillStyle=color;g.beginPath();g.moveTo(0,DEMO_SIZE);
+ for(let x=0;x<=DEMO_SIZE;x++)g.lineTo(x,330+104*i+65*Math.sin(x/135+i*2.5));
+ g.lineTo(DEMO_SIZE,DEMO_SIZE);g.fill()});
  paint(c)
 }
 async function check(f){
- if(!f.size||f.size>52428800)throw Error('空のファイル、または50 MiB超です。');
- const d=new DataView(await f.slice(0,1048576).arrayBuffer());
+ if(!f.size||f.size>MAX_INPUT_BYTES)throw Error('空のファイル、または50 MiB超です。');
+ const d=new DataView(await f.slice(0,MAX_HEADER_BYTES).arrayBuffer());
  let w,h;
- if(d.byteLength>=33&&/\.png$/i.test(f.name)&&d.getUint32(0)===0x89504e47&&d.getUint32(4)===0x0d0a1a0a){
- if(d.getUint32(8)!==13||d.getUint32(12)!==0x49484452)throw Error('PNGのヘッダーが不正です。');
+ if(d.byteLength>=33&&/\.png$/i.test(f.name)&&d.getUint32(0)===PNG_SIGNATURE_FIRST&&d.getUint32(4)===PNG_SIGNATURE_SECOND){
+ if(d.getUint32(8)!==PNG_IHDR_LENGTH||d.getUint32(12)!==PNG_IHDR)throw Error('PNGのヘッダーが不正です。');
  let found=false;
+ // IHDRの幅・高さはファイル先頭から16・20バイト目。
  w=d.getUint32(16);h=d.getUint32(20);
+ // PNGの署名は8バイト。各チャンクは長さ・種類・データ・CRCで構成。
  for(let p=8;p+8<=d.byteLength;p+=12+d.getUint32(p)){
- if(d.getUint32(p+4)===0x6163544c)throw Error('アニメPNGは対象外です。');
+ if(d.getUint32(p+4)===PNG_ACTL)throw Error('アニメPNGは対象外です。');
  if(p+12+d.getUint32(p)>f.size)throw Error('PNGのデータが不足しています。');
- if(d.getUint32(p+4)===0x49444154){found=true;break}}
+ if(d.getUint32(p+4)===PNG_IDAT){found=true;break}}
  if(!found)throw Error('PNGのヘッダーが大きすぎるか、画像データがありません。');
- }else if(d.byteLength>=4&&/\.jpe?g$/i.test(f.name)&&d.getUint16(0)===65496){
- let p=2;while(p+9<d.byteLength&&d.getUint8(p++)===255){
- while(p<d.byteLength&&d.getUint8(p)===255)p++;
+ }else if(d.byteLength>=4&&/\.jpe?g$/i.test(f.name)&&d.getUint16(0)===JPEG_SOI){
+ let p=2;while(p+9<d.byteLength&&d.getUint8(p++)===JPEG_MARKER_PREFIX){
+ while(p<d.byteLength&&d.getUint8(p)===JPEG_MARKER_PREFIX)p++;
  if(p+8>d.byteLength)break;
+ // JPEGセグメントはマーカーの直後に長さを持つ。SOF内の高さ・幅の位置は固定。
  const m=d.getUint8(p++),n=d.getUint16(p);
- if(n<2||p+n>d.byteLength)break; if(n>=11&&[192,193,194,195,197,198,199,201,202,203,205,206,207].includes(m)){h=d.getUint16(p+3);w=d.getUint16(p+5);break}
- if(m===218)break;p+=n}
+ if(n<2||p+n>d.byteLength)break; if(n>=11&&JPEG_SOF_MARKERS.includes(m)){h=d.getUint16(p+3);w=d.getUint16(p+5);break}
+ if(m===JPEG_SOS)break;p+=n}
  }
  if(!w||!h)throw Error('JPEG・PNGの形式と拡張子をご確認ください。');
  validateSize(w,h);return w*h
 }
 function validateSize(w,h){
- if(!w||!h||w>16000||h>16000||w*h>2.5e7)throw Error('入力画像が大きすぎます。')
+ if(!w||!h||w>MAX_IMAGE_DIMENSION||h>MAX_IMAGE_DIMENSION||w*h>MAX_INPUT_PIXELS)throw Error('入力画像が大きすぎます。')
 }
 function clearResult(){
  if(url)URL.revokeObjectURL(url);
  url=null;save.hidden=true;save.removeAttribute('href');
  $('name').textContent=$('info').textContent=$('warn').textContent='';
- view.width=128;view.height=67;stage.style.aspectRatio='128/67'
+ view.width=EMPTY_PREVIEW_WIDTH;view.height=EMPTY_PREVIEW_HEIGHT;stage.style.aspectRatio=EMPTY_PREVIEW_WIDTH+'/'+EMPTY_PREVIEW_HEIGHT
 }
 async function refresh(){
  revision++;clearResult();
@@ -128,13 +182,13 @@ async function refresh(){
     if(id!==revision)continue;
     if(!blob)throw Error('PNGを作成できませんでした。');
     const base=f.name.replace(/\.[^.]+$/,'').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069<>:"\/\\|?*]/g,'_');
-    save.download=(Array.from(base).slice(0,75).join('')||'image')+'_note_eyecatch.png';
+    save.download=(Array.from(base).slice(0,MAX_FILENAME_LENGTH).join('')||'image')+'_note_eyecatch.png';
     url=URL.createObjectURL(blob);save.href=url;
-    save.textContent='↓　PNGを保存（'+(blob.size/1e6).toFixed(2)+' MB）';
+    save.textContent='↓　PNGを保存（'+(blob.size/BYTES_PER_MB).toFixed(2)+' MB）';
     save.hidden=false;$('name').textContent=save.download;
     $('title').textContent='仕上がり';
-    if(blob.size>1e7&&$('reduce').checked)$('warn').textContent='10 MBを超えています。元画像を小さくしてお試しください。';
-    else if(blob.size>1e7)$('warn').textContent='10 MBを超えています。「大きな画像だけ縮小する」をお試しください。';
+    if(blob.size>OUTPUT_WARNING_BYTES&&$('reduce').checked)$('warn').textContent='10 MBを超えています。元画像を小さくしてお試しください。';
+    else if(blob.size>OUTPUT_WARNING_BYTES)$('warn').textContent='10 MBを超えています。「大きな画像だけ縮小する」をお試しください。';
    }catch(e){
     if(id!==revision)continue;
     clearResult();$('title').textContent='変換できませんでした';
